@@ -1,0 +1,66 @@
+name: Quality
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    name: Quality checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the diff and workflow syntax
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD); fi
+          git diff --check "$BASE" HEAD
+          echo "QUALITY_BASE=$BASE" >> "$GITHUB_ENV"
+          ruby -ryaml -e 'ARGV.each { |p| doc=YAML.load_file(p, aliases: true); abort("Missing jobs in #{p}") unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash) }' .github/workflows/*.y*ml
+      - name: "Install image decoder"
+        run: |
+          python3 -m pip install --user Pillow==11.3.0
+      - name: "Validate static files and preserve published paths"
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+
+          def tracked(ref):
+              names = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", ref])
+              return {Path(os.fsdecode(s)) for s in names.split(b"\0") if s and not s.startswith(b".github/")}
+
+          media = (".png", ".jpg", ".jpeg", ".webp")
+          files = tracked("HEAD")
+          seen = {}
+          for p in sorted(files):
+              key = str(p).casefold()
+              if key in seen:
+                  raise SystemExit(f"Names differ only by case: {p} and {seen[key]}")
+              seen[key] = p
+              if p.is_symlink() or not p.is_file():
+                  raise SystemExit(f"Expected a regular file: {p}")
+              if p.suffix.lower() not in media:
+                  continue
+              if not 0 < p.stat().st_size < 100 * 1024 * 1024:
+                  raise SystemExit(f"Invalid media size: {p}")
+              from PIL import Image
+              with Image.open(p) as image:
+                  image.verify()
+              with Image.open(p) as image:
+                  image.load()
+          removed = [str(p) for p in tracked(os.environ["QUALITY_BASE"]) - files if p.suffix.lower() in media]
+          if removed:
+              print("::warning::Check links before removing published files:", len(removed))
+          print("Checked", len(files), "paths and", sum(p.suffix.lower() in media for p in files), "media files")
+          PY
