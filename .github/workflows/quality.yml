@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD); fi
           git diff --check "$BASE" HEAD
+          python3 .github/quality/review.py "$BASE"
           echo "QUALITY_BASE=$BASE" >> "$GITHUB_ENV"
           ruby -ryaml -e 'ARGV.each { |p| doc=YAML.load_file(p, aliases: true); abort("Missing jobs in #{p}") unless doc.is_a?(Hash) && doc["jobs"].is_a?(Hash) }' .github/workflows/*.y*ml
       - name: "Install image decoder"
@@ -59,8 +60,13 @@ jobs:
                   image.verify()
               with Image.open(p) as image:
                   image.load()
+                  if image.width <= 0 or image.height <= 0:
+                      raise SystemExit(f"Empty image: {p}")
+                  expected = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+                  if image.format != expected[p.suffix.lower()]:
+                      raise SystemExit(f"Image type does not match the published extension: {p}")
           removed = [str(p) for p in tracked(os.environ["QUALITY_BASE"]) - files if p.suffix.lower() in media]
           if removed:
-              print("::warning::Check links before removing published files:", len(removed))
+              raise SystemExit("Restore published paths or retain backward-compatible copies: " + ", ".join(sorted(removed)))
           print("Checked", len(files), "paths and", sum(p.suffix.lower() in media for p in files), "media files")
           PY
