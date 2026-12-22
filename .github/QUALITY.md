@@ -6,7 +6,7 @@ This repository publishes images. Preserve existing links when adding or replaci
 
 Branch from the current default branch. Keep the change focused and add a regression test for a bug fix. Wait for Quality checks and the applicable project checks on the latest commit. Re-run them after resolving conflicts. Investigate failures and skipped jobs before merging.
 
-The workflow checks the diff, workflow syntax, case collisions, file types and sizes. It verifies and decodes each image. Review removal warnings against the pages that link here.
+The workflow checks the diff, workflow syntax, case collisions, file types and sizes. It verifies each image, decodes it and checks that its format matches the file extension. Removing a published file path fails the check. Keep a compatible copy at the original URL.
 
 ## Release and recovery
 
